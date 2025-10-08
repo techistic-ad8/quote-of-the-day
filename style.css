@@ -104,7 +104,6 @@ body {
   transition: background-color 0.3s ease, color 0.3s ease;
 }
 
-
 /* ===================
    🎨 Card Styling
 =================== */
@@ -189,3 +188,48 @@ button:disabled {
   transition: color 0.3s ease;
 }
 
+/* ===================
+   📋 Copy Button (NEW)
+=================== */
+#copyBtn {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  backdrop-filter: blur(10px);
+  color: var(--text-color);
+  padding: 5px 10px;
+  font-size: 0.85rem;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  transition: all 0.25s ease;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+}
+
+#copyBtn i {
+  font-size: 1rem;
+  transition: transform 0.2s ease;
+}
+
+#copyBtn:hover {
+  background: rgba(255, 255, 255, 0.15);
+  transform: translateY(-2px);
+}
+
+#copyBtn:active {
+  transform: scale(0.96);
+}
+
+body.light-theme #copyBtn {
+  background: rgba(0, 0, 0, 0.05);
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  color: var(--text-color);
+}
+
+body.light-theme #copyBtn:hover {
+  background: rgba(0, 0, 0, 0.1);
+}

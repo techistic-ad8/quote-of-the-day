@@ -4,9 +4,12 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Quote of the Day</title>
-  
+  <link rel="icon" type="image/png" href="favicon.png" />
+
+  <!-- Tailwind -->
   <script src="https://cdn.tailwindcss.com"></script>
 
+  <!-- Fonts & Icons -->
   <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link href="https://cdn.jsdelivr.net/npm/remixicon@4.5.0/fonts/remixicon.css" rel="stylesheet" />
 
@@ -29,12 +32,19 @@
           </button>
         </div>
 
-        <main class="text-center">
+        <main class="text-center relative">
           <sup><i class="ri-double-quotes-l text-2xl text-pink-400"></i></sup>
           <p id="data" class="px-4 leading-relaxed fade-in text-lg font-medium">
             LISP has assisted a number of our most gifted fellow humans in thinking previously impossible thoughts.
           </p>
           <sub><i class="ri-double-quotes-r text-2xl text-pink-400"></i></sub>
+
+          <!-- Copy button (minimal, non-invasive placement) -->
+          <button id="copyBtn" title="Copy Quote"
+            class="absolute top-2 right-2 bg-zinc-700 hover:bg-zinc-600 text-white text-sm px-2 py-1 rounded-md flex items-center gap-2 shadow-md transition">
+            <i class="ri-file-copy-line"></i>
+            <span>Copy</span>
+          </button>
         </main>
 
         <div id="author" class="flex justify-end font-semibold italic text-gray-300">
@@ -53,18 +63,21 @@
             New Quote
           </button>
         </div>
-        
+
       </div>
     </div>
   </div>
 
   <script>
+    // Elements
     const data = document.getElementById("data");
     const btn = document.getElementById("btn");
     const prevBtn = document.getElementById("prevBtn");
     const author = document.getElementById("author");
     const themeToggle = document.getElementById("themeToggle");
+    const copyBtn = document.getElementById("copyBtn");
 
+    // State
     let history = [];
     let currentQuote = {
       text: "LISP has assisted a number of our most gifted fellow humans in thinking previously impossible thoughts.",
@@ -77,10 +90,10 @@
       { text: "Talk is cheap. Show me the code.", author: "Linus Torvalds" }
     ];
 
-    // UPDATED: Removed the dead herokuapp.com API link.
+    // APIs to try (kept same as your file, dead endpoints removed)
     const apiEndpoints = [
       "https://api.quotable.io/random",
-      "https://zenquotes.io/api/random" 
+      "https://zenquotes.io/api/random"
     ];
 
     function getRandomFallbackQuote() {
@@ -89,381 +102,180 @@
 
     function updateUI(quote) {
       if (!quote || !quote.text) {
-        console.error("Invalid quote object passed to updateUI:", quote);
-        quote = getRandomFallbackQuote(); // Ensure we always have a valid quote
+        quote = getRandomFallbackQuote();
       }
       data.textContent = quote.text;
       author.textContent = `— ${quote.author || "Unknown"}`;
+      // Restart fade-in animation
       data.classList.remove("fade-in");
-      void data.offsetWidth; // restart animation
+      void data.offsetWidth;
       data.classList.add("fade-in");
     }
 
-    // REPLACED with the faster 'Promise.any' version
+    // Helper to fetch a single endpoint with timeout & format normalization
+    function getQuoteFrom(url, timeout = 5000) {
+      return new Promise((resolve, reject) => {
+        const controller = new AbortController();
+        const timer = setTimeout(() => {
+          controller.abort();
+        }, timeout);
+
+        fetch(url, { signal: controller.signal })
+          .then(res => {
+            clearTimeout(timer);
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            return res.json();
+          })
+          .then(result => {
+            if (url.includes("quotable.io")) {
+              if (!result.content || !result.author) throw new Error("Unexpected format from quotable");
+              resolve({ text: result.content, author: result.author });
+            } else if (url.includes("zenquotes.io")) {
+              if (!result[0]?.q || !result[0]?.a) throw new Error("Unexpected format from zenquotes");
+              resolve({ text: result[0].q, author: result[0].a });
+            } else {
+              // Generic attempt
+              resolve({
+                text: result.content || result.quote || result.text || result.en,
+                author: result.author || result.authorName || "Unknown"
+              });
+            }
+          })
+          .catch(err => {
+            clearTimeout(timer);
+            reject(err);
+          });
+      });
+    }
+
+    // Fetch a quote (tries endpoints, uses fallback if all fail)
     async function fetchQuote() {
       btn.textContent = "Loading...";
       btn.disabled = true;
 
-      // This helper function fetches and standardizes the format from a given URL
-      const getQuoteFrom = async (url) => {
-        // We add a timeout to prevent waiting forever on a slow API
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 5000); // 5-second timeout
-
-        const response = await fetch(url, { signal: controller.signal });
-        clearTimeout(timeoutId); // Clear the timeout if fetch was successful
-
-        if (!response.ok) {
-          throw new Error(`API request failed: ${response.status}`);
-        }
-        const result = await response.json();
-
-        // Standardize the response format for each API
-        if (url.includes("quotable.io")) {
-          if (!result.content || !result.author) throw new Error("Invalid format from quotable.io");
-          return { text: result.content, author: result.author };
-        }
-        if (url.includes("zenquotes.io")) {
-          if (!result[0]?.q || !result[0]?.a) throw new Error("Invalid format from zenquotes.io");
-          return { text: result[0].q, author: result[0].a };
-        }
-        throw new Error("Unknown API format");
-      };
-
       try {
+        // Try Promise.any to get the fastest successful API
         const promises = apiEndpoints.map(url => getQuoteFrom(url));
-        const quote = await Promise.any(promises);
+        let quote;
+        try {
+          quote = await Promise.any(promises);
+        } catch (e) {
+          // Promise.any failed -> all promises rejected
+          quote = null;
+        }
 
+        if (!quote || !quote.text) {
+          // fallback if APIs failed
+          quote = getRandomFallbackQuote();
+        }
+
+        // push previous into history, update current
         if (currentQuote) history.push(currentQuote);
         currentQuote = quote;
         updateUI(quote);
 
-      } catch (err) {
-        // This runs if ALL APIs fail or time out
-        console.error("All APIs failed. Using a fallback quote.", err);
-        const fallbackQuote = getRandomFallbackQuote();
-        if (currentQuote) history.push(currentQuote);
-        currentQuote = fallbackQuote;
-        updateUI(fallbackQuote);
-      } finally {
-        // This always runs, ensuring the UI is reset correctly
         if (history.length > 0) prevBtn.classList.remove("hidden");
+
+      } catch (err) {
+        // Defensive: shouldn't happen often
+        console.error("Unexpected error fetching quote:", err);
+        const fallback = getRandomFallbackQuote();
+        if (currentQuote) history.push(currentQuote);
+        currentQuote = fallback;
+        updateUI(fallback);
+        prevBtn.classList.remove("hidden");
+      } finally {
         btn.textContent = "New Quote";
         btn.disabled = false;
       }
     }
-    
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Quote of the Day</title>
-    <link rel="icon" type="image/png" href="favicon.png" />
 
-    <!-- Tailwind CSS -->
-    <script src="https://cdn.tailwindcss.com"></script>
-
-    <!-- Fonts & Icons -->
-    <link
-      href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap"
-      rel="stylesheet"
-    />
-    <link
-      href="https://cdn.jsdelivr.net/npm/remixicon@4.5.0/fonts/remixicon.css"
-      rel="stylesheet"
-    />
-
-    <style>
-      /* ===================
-       🌙 Base Styles
-    =================== */
-      body {
-        font-family: "Poppins", sans-serif;
-        background-color: #0a0a0a;
-        color: #fff;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        height: 100vh;
-        margin: 0;
-        padding: 1rem;
+    // Previous button: restore last quote from history
+    prevBtn.addEventListener("click", () => {
+      if (history.length === 0) return;
+      const last = history.pop();
+      if (last) {
+        currentQuote = last;
+        updateUI(currentQuote);
       }
+      if (history.length === 0) prevBtn.classList.add("hidden");
+    });
 
-      * {
-        box-sizing: border-box;
-      }
-
-      /* ===================
-       🎨 Card Styling
-    =================== */
-      .card {
-        position: relative;
-        border-radius: 1rem;
-        overflow: hidden;
-        z-index: 1;
-      }
-
-      .card::before {
-        content: "";
-        position: absolute;
-        top: -50%;
-        left: -50%;
-        width: 200%;
-        height: 200%;
-        background: conic-gradient(
-          from 0deg,
-          #7c77c6,
-          #ff5e62,
-          #ffcd3c,
-          #7c77c6
-        );
-        animation: spin 10s linear infinite;
-        z-index: -1;
-      }
-
-      /* Add glass effect for card background */
-      .card-content {
-        background: rgba(39, 39, 42, 0.85);
-        backdrop-filter: blur(8px);
-        border-radius: 1rem;
-        padding: 1.5rem;
-        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);
-        position: relative;
-        z-index: 10;
-      }
-
-      /* ===================
-       ✨ Animations
-    =================== */
-      @keyframes spin {
-        from {
-          transform: rotate(0deg);
-        }
-        to {
-          transform: rotate(360deg);
-        }
-      }
-
-      .fade-in {
-        animation: fadeIn 0.6s ease-in-out;
-      }
-
-      @keyframes fadeIn {
-        from {
-          opacity: 0;
-          transform: translateY(10px);
-        }
-        to {
-          opacity: 1;
-          transform: translateY(0);
-        }
-      }
-
-      /* ===================
-       🧭 Button Styles
-    =================== */
-      button {
-        transition: all 0.2s ease;
-      }
-
-      button:focus {
-        outline: 2px solid #fff;
-        outline-offset: 3px;
-      }
-
-      button:disabled {
-        opacity: 0.6;
-        cursor: not-allowed;
-      }
-    </style>
-  </head>
-
-  <body>
-    <div class="relative w-full max-w-md">
-      <div class="card">
-        <div class="card-content flex flex-col space-y-6">
-          <!-- Top Dots -->
-          <div class="flex space-x-2">
-            <div class="h-3 w-3 rounded-full bg-red-500"></div>
-            <div class="h-3 w-3 rounded-full bg-yellow-500"></div>
-            <div class="h-3 w-3 rounded-full bg-green-500"></div>
-          </div>
-
-          <!-- Quote Content -->
-          <main class="text-center">
-            <sup><i class="ri-double-quotes-l text-2xl text-pink-400"></i></sup>
-            <p
-              id="data"
-              class="px-4 leading-relaxed fade-in text-lg font-medium"
-            >
-              LISP has assisted a number of our most gifted fellow humans in
-              thinking previously impossible thoughts.
-            </p>
-            <sub><i class="ri-double-quotes-r text-2xl text-pink-400"></i></sub>
-          </main>
-
-          <!-- Author -->
-          <div
-            id="author"
-            class="flex justify-end font-semibold italic text-gray-300"
-          >
-            — Edsger W. Dijkstra
-          </div>
-
-          <hr class="border-zinc-700" />
-
-          <!-- Buttons -->
-          <div class="flex justify-between pt-2">
-            <button
-              id="prevBtn"
-              aria-label="Previous Quote"
-              class="bg-red-500 hover:bg-red-600 px-5 py-2 rounded-full font-semibold hidden shadow-md"
-            >
-              Previous
-            </button>
-            <button
-              id="btn"
-              aria-label="Get New Quote"
-              class="bg-blue-500 hover:bg-blue-600 px-5 py-2 rounded-full font-semibold shadow-md"
-            >
-              New Quote
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <script>
-      const data = document.getElementById("data");
-      const btn = document.getElementById("btn");
-      const prevBtn = document.getElementById("prevBtn");
-      const author = document.getElementById("author");
-
-      let history = [];
-      let currentQuote = {
-        text: "LISP has assisted a number of our most gifted fellow humans in thinking previously impossible thoughts.",
-        author: "Edsger W. Dijkstra",
-      };
-
-      const fallbackQuotes = [
-        {
-          text: "The best way to predict the future is to invent it.",
-          author: "Alan Kay",
-        },
-        {
-          text: "Code is like humor. When you have to explain it, it's bad.",
-          author: "Cory House",
-        },
-        {
-          text: "Programming isn't about what you know; it's about what you can figure out.",
-          author: "Chris Pine",
-        },
-        {
-          text: "The only way to learn a new programming language is by writing programs in it.",
-          author: "Dennis Ritchie",
-        },
-        { text: "Talk is cheap. Show me the code.", author: "Linus Torvalds" },
-      ];
-
-      const apiEndpoints = [
-        "https://api.quotable.io/random",
-        "https://programming-quotes-api.herokuapp.com/quotes/random",
-        "https://zenquotes.io/api/random",
-      ];
-
-      function getRandomFallbackQuote() {
-        return fallbackQuotes[
-          Math.floor(Math.random() * fallbackQuotes.length)
-        ];
-      }
-
-      function updateUI(quote) {
-        data.textContent = quote.text;
-        author.textContent = `— ${quote.author}`;
-        data.classList.remove("fade-in");
-        void data.offsetWidth; // restart animation
-        data.classList.add("fade-in");
-      }
-
-      async function fetchQuote() {
-        btn.textContent = "Loading...";
-        btn.disabled = true;
-
-        let quote = null;
-        for (let i = 0; i < apiEndpoints.length; i++) {
-          try {
-            const response = await fetch(apiEndpoints[i]);
-            if (!response.ok) throw new Error("API failed");
-            const result = await response.json();
-
-            if (apiEndpoints[i].includes("quotable.io")) {
-              quote = { text: result.content, author: result.author };
-            } else if (apiEndpoints[i].includes("zenquotes.io")) {
-              quote = { text: result[0].q, author: result[0].a };
-            } else {
-              quote = {
-                text: result.en || result.text || result.quote,
-                author: result.author,
-              };
-            }
-
-            if (quote.text && quote.author) break;
-          } catch (err) {
-            console.warn("API failed:", err.message);
-          }
-        }
-
-        if (!quote) quote = getRandomFallbackQuote();
-
-        if (currentQuote) history.push(currentQuote);
-        currentQuote = quote;
-        updateUI(quote);
-
-
-        if (history.length > 0) prevBtn.classList.remove("hidden");
-
-        btn.textContent = "New Quote";
-        btn.disabled = false;
-      }
-
-
-    // 🌗 THEME TOGGLE
-    // ===================
+    // Theme toggle (keeps your original behavior)
     function applyTheme(theme) {
       document.body.classList.toggle("light-theme", theme === "light");
-      themeToggle.innerHTML = theme === "light" 
-        ? '<i class="ri-sun-line"></i>' 
-        : '<i class="ri-moon-line"></i>';
+      themeToggle.innerHTML = theme === "light" ? '<i class="ri-sun-line"></i>' : '<i class="ri-moon-line"></i>';
     }
 
     const savedTheme = localStorage.getItem("theme");
     const prefersLight = window.matchMedia("(prefers-color-scheme: light)").matches;
-    const initialTheme = savedTheme || (prefersLight ? "light" : "dark");
-    applyTheme(initialTheme);
+    applyTheme(savedTheme || (prefersLight ? "light" : "dark"));
 
     themeToggle.addEventListener("click", () => {
       const newTheme = document.body.classList.contains("light-theme") ? "dark" : "light";
       applyTheme(newTheme);
       localStorage.setItem("theme", newTheme);
     });
-    
-    // Initialize UI
-    updateUI(currentQuote);
 
-    // =============================
-    // ⌨️ KEYBOARD NAVIGATION
-    // =============================
-    document.addEventListener('keydown', (event) => {
-      if (event.target.tagName === 'INPUT' || event.target.tagName === 'TEXTAREA') {
-        return;
+    // Copy-to-clipboard implementation (uses modern API with fallback)
+    copyBtn.addEventListener("click", async () => {
+      const textToCopy = `"${currentQuote.text}" — ${currentQuote.author || 'Unknown'}`;
+      const originalContent = copyBtn.innerHTML;
+
+      // Visual feedback helper
+      const showCopied = () => {
+        copyBtn.innerHTML = '<i class="ri-check-line"></i><span>Copied</span>';
+        setTimeout(() => {
+          copyBtn.innerHTML = originalContent;
+        }, 1300);
+      };
+
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        try {
+          await navigator.clipboard.writeText(textToCopy);
+          showCopied();
+        } catch (err) {
+          // fallback
+          fallbackCopy(textToCopy, showCopied);
+        }
+      } else {
+        fallbackCopy(textToCopy, showCopied);
       }
-      
+    });
+
+    // Fallback copy using textarea + execCommand
+    function fallbackCopy(text, onSuccess) {
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.style.position = "fixed"; // prevent scrolling to bottom
+        ta.style.left = "-9999px";
+        document.body.appendChild(ta);
+        ta.select();
+        const ok = document.execCommand("copy");
+        document.body.removeChild(ta);
+        if (ok) onSuccess();
+        else alert("Copy failed (browser did not allow).");
+      } catch (err) {
+        alert("Copy failed: " + err.message);
+      }
+    }
+
+    // Keyboard nav (left/right arrows)
+    document.addEventListener('keydown', (event) => {
+      if (event.target.tagName === 'INPUT' || event.target.tagName === 'TEXTAREA') return;
       if (event.key === 'ArrowRight') {
         btn.click();
-      } 
-      else if (event.key === 'ArrowLeft') {
+      } else if (event.key === 'ArrowLeft') {
         prevBtn.click();
       }
     });
+
+    // Wire up New Quote button
+    btn.addEventListener("click", fetchQuote);
+
+    // Initialize UI with the initial quote
+    updateUI(currentQuote);
   </script>
 </body>
 </html>
